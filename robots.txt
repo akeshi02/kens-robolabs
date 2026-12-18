@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://akeshi02.github.io/kens-robolabs/sitemap.xml
