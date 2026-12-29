@@ -115,8 +115,8 @@ const RL5 = (function () {
       out = { a: p[0], alpha, d, theta };
     } else {
       // R = Rz(th) Rx(al)      p = [a cos th, a sin th, d]
-      const theta = Math.atan2(z0(p[1]), z0(p[0]));
-      const a = Math.hypot(p[0], p[1]);
+      const theta = Math.atan2(z0(R[1][0]), z0(R[0][0]));
+      const a = p[0] * Math.cos(theta) + p[1] * Math.sin(theta);
       const d = p[2];
       const alpha = Math.atan2(z0(R[2][1]), z0(R[2][2]));
       out = { a, alpha, d, theta };
@@ -237,6 +237,16 @@ const RL5 = (function () {
     const roots = links.filter(l => !childOf.has(l.name)).map(l => l.name);
     if (roots.length === 0) errors.push('No root link found (every link has a parent) - the tree has a cycle.');
     if (roots.length > 1) errors.push('Multiple root links found (' + roots.join(', ') + '); a URDF must form a single tree.');
+    if (roots.length === 1) {
+      const seen = new Set(), q = [roots[0]];
+      while (q.length) {
+        const cur = q.shift();
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        (parentJoints.get(cur) || []).forEach((j) => { if (j.child) q.push(j.child); });
+      }
+      if (seen.size < links.length) errors.push('Disconnected links or cycle detected in URDF graph.');
+    }
     const serial = joints.every(j => (parentJoints.get(j.parent) || []).length <= 1) && links.length === joints.length + 1;
     if (!serial) warnings.push('Not a serial chain (' + links.length + ' links, ' + joints.length + ' joints): DH conversion needs a single chain, so only FK and rendering are available.');
 
@@ -564,6 +574,25 @@ const RL5 = (function () {
     const RLc = core();
     const rows = J.length, n = J[0].length;
     const Jt = RLc.Mx.T(J);
+    if (n > rows) {
+      // Right pseudo-inverse: J^T (J J^T + lambda^2 I)^-1 (smaller rows x rows solve for redundant arms)
+      const JJt = RLc.Mx.mul(J, Jt);
+      let lam = lambda == null ? 1e-4 : lambda, Ainv = null;
+      for (let attempt = 0; attempt < 7 && !Ainv; attempt++) {
+        const A = JJt.map(r => r.slice());
+        for (let i = 0; i < rows; i++) A[i][i] += lam * lam;
+        const inv = [];
+        for (let i = 0; i < rows; i++) { const e = new Array(rows).fill(0); e[i] = 1; const col = RLc.Mx.solve(A, e); if (!col) { inv.length = 0; break; } inv.push(col); }
+        if (inv.length === rows) Ainv = inv; else lam *= 10;
+      }
+      if (!Ainv) return { Jpinv: RLc.Mx.zeros(n, rows), lambda: lam, singular: true };
+      const Jpinv = RLc.Mx.zeros(n, rows);
+      for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
+        let s = 0; for (let k = 0; k < rows; k++) s += Jt[i][k] * Ainv[j][k];
+        Jpinv[i][j] = s;
+      }
+      return { Jpinv, lambda: lam };
+    }
     const JtJ = RLc.Mx.mul(Jt, J);
     let lam = lambda == null ? 1e-4 : lambda, Ainv = null;
     for (let attempt = 0; attempt < 7 && !Ainv; attempt++) {
@@ -1065,8 +1094,16 @@ const RL5 = (function () {
     {
       const bad = parseURDF('<robot name="x"><link name="a"/><joint name="j" type="revolute"><parent link="a"/><child link="gone"/></joint></robot>');
       const noRoot = parseURDF('<robot name="x"><link name="a"/><link name="b"/><joint name="j" type="fixed"><parent link="a"/><child link="b"/></joint><joint name="k" type="fixed"><parent link="c"/><child link="d"/></joint></robot>');
-      add('URDF importer reports structural errors (dangling link, extra root)', !bad.ok && !noRoot.ok,
-        (bad.errors[0] || '') + ' / ' + (noRoot.errors[0] || ''));
+      const disconn = parseURDF('<robot name="x"><link name="a"/><link name="b"/><link name="c"/><joint name="j1" type="fixed"><parent link="b"/><child link="c"/></joint><joint name="j2" type="fixed"><parent link="c"/><child link="b"/></joint></robot>');
+      add('URDF importer reports structural errors (dangling link, extra root, disconnected cycle)', !bad.ok && !noRoot.ok && !disconn.ok,
+        (bad.errors[0] || '') + ' / ' + (disconn.errors[0] || ''));
+    }
+    // classical DH decomposition handles a == 0 and a < 0
+    {
+      const T0 = RLc.dhMatrix(0, Math.PI / 2, 0.1, Math.PI / 2), d0 = dhFromTransform(T0, 'classical');
+      const Tn = RLc.dhMatrix(-0.425, 0, 0.05, -0.7), dn = dhFromTransform(Tn, 'classical');
+      add('Classical DH decomposition recovers theta at a=0 and signed a<0', d0.residual < 1e-12 && dn.residual < 1e-12 && dn.a < 0,
+        'res(a=0)=' + d0.residual.toExponential(1) + ', a=' + dn.a.toFixed(3));
     }
 
     // inertia tensor handling

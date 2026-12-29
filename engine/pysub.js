@@ -44,8 +44,8 @@ const PY = (function () {
      ====================================================================== */
   const KEYWORDS = ['and', 'break', 'class', 'continue', 'def', 'elif', 'else', 'False', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'None', 'not', 'or', 'pass', 'return', 'True', 'while'];
   const KW = new Set(KEYWORDS);
-  const OPS3 = ['**=', '//=', '=='];
-  const OPS2 = ['**', '//', '!=', '<=', '>=', '->', '+=', '-=', '*=', '/=', '%=', '<>'];
+  const OPS3 = ['**=', '//='];
+  const OPS2 = ['==', '**', '//', '!=', '<=', '>=', '->', '+=', '-=', '*=', '/=', '%=', '<>'];
   const OPS1 = '+-*/%<>=()[]{},:.'; 
 
   function tokenize(src) {
@@ -90,7 +90,7 @@ const PY = (function () {
       if ((c === 'f' || c === 'F') && (src[i + 1] === '"' || src[i + 1] === "'")) { const q = src[i + 1]; i++; push('FSTRING', readString(q, src[i + 1] === q && src[i + 2] === q)); continue; }
       if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1]))) {
         let j = i;
-        while (j < n && /[0-9.eE]/.test(src[j])) { if ((src[j] === '+' || src[j] === '-') && !/[eE]/.test(src[j - 1])) break; j++; }
+        while (j < n && /[0-9.eE+-]/.test(src[j])) { if ((src[j] === '+' || src[j] === '-') && !/[eE]/.test(src[j - 1])) break; j++; }
         const raw = src.slice(i, j); i = j; push('NUMBER', Number(raw)); continue;
       }
       if (/[A-Za-z_]/.test(c)) {
@@ -881,6 +881,8 @@ const PY = (function () {
     const ev = (code, opts) => { const r = run(code, opts); return r; };
 
     { const r = ev('x = 2\nprint(x ** 10)'); add('python · arithmetic and print', r.ok && r.out.join('') === '1024', r.out.join('') || r.error); }
+    { const r = ev('print(1 == 1, 1 == 2, "a" == "a")'); add('python · == equality operator', r.ok && r.out.join('') === 'True False True', r.out.join('') || r.error); }
+    { const r = ev('print(1e-3, 1.5e+2)'); add('python · signed scientific notation', r.ok && r.out.join('') === '0.001 150', r.out.join('') || r.error); }
     { const r = ev('s = 0\nfor i in range(5):\n    s += i\nprint(s)'); add('python · for-in over range', r.ok && r.out.join('') === '10', r.out.join('') || r.error); }
     { const r = ev('x = 7\nif x > 5:\n    print("big")\nelse:\n    print("small")'); add('python · if/else', r.ok && r.out.join('') === 'big', r.out.join('')); }
     { const r = ev('def add(a, b=10):\n    return a + b\nprint(add(1) + add(1, 2))'); add('python · functions with default arguments', r.ok && r.out.join('') === '14', r.out.join('') || r.error); }

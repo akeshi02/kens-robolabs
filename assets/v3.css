@@ -750,3 +750,25 @@ aside::-webkit-scrollbar-thumb:hover, .joint-list::-webkit-scrollbar-thumb:hover
   body.v3-print-checklist #learnPage .matrix-grid > .panel:not(#v3FrameChecklist){display:none!important}
   body.v3-print-checklist .v3-print-check{display:none!important}
 }
+
+/* ---------- 1280px topbar fit + semantic footer landmark -------------------- */
+@media (max-width: 1420px) and (min-width: 801px) {
+  .appbar { gap: 10px; padding: 8px 14px; }
+  .brand { font-size: 15px; }
+  .topnav button { padding: 7px 9px; font-size: 13px; white-space: nowrap; }
+}
+@media (max-width: 1340px) {
+  .appbar .tag { display: none; }
+}
+.rl-footer {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  padding: 14px 18px;
+}
+@media (max-width: 800px) {
+  .rl-footer { padding-bottom: 84px; }
+}

@@ -214,7 +214,9 @@ const RL = (function () {
       else { J[i].a = i < n - 1 ? O[i + 1].a : tl[0]; J[i].alpha = i < n - 1 ? O[i + 1].alpha : 0; const al = J[i].alpha * D2R, c = O[i].com, ca = Math.cos(al), sa = Math.sin(al);
         J[i].com = [c[0] - J[i].a, ca * c[1] + sa * c[2], -sa * c[1] + ca * c[2]]; }
     }
-    if (to === 'mdh') r.tool = [O[n - 1].a, 0, 0]; else delete r.tool;
+    if (to === 'mdh') r.tool = [O[n - 1].a + (tl[0] || 0), tl[1] || 0, tl[2] || 0];
+    else if (tl[1] || tl[2]) r.tool = [0, tl[1], tl[2]];
+    else delete r.tool;
     r.convention = to; return r;
   }
   /** Slender-rod mass estimate; in modified DH the link extends from frame i to frame i+1 (stored in the next row / tool). */
@@ -242,18 +244,34 @@ const RL = (function () {
   }
   /** Fast, allocation-light end-effector position (used for workspace sampling). */
   function fkPos(robot, q, out) {
-    if (robot.convention === 'mdh' || robot.tool) { const pp = Pof(fk(robot, q).T); out = out || [0, 0, 0]; out[0] = pp[0]; out[1] = pp[1]; out[2] = pp[2]; return out; }
+    const mdh = robot.convention === 'mdh';
     let r00 = 1, r01 = 0, r02 = 0, r10 = 0, r11 = 1, r12 = 0, r20 = 0, r21 = 0, r22 = 1, px = 0, py = 0, pz = 0;
     for (let i = 0; i < robot.joints.length; i++) {
       const j = robot.joints[i], th = (j.type === 'R' ? j.theta * D2R + q[i] : j.theta * D2R), d = j.type === 'P' ? j.d + q[i] : j.d, al = j.alpha * D2R;
       const ct = Math.cos(th), st = Math.sin(th), ca = Math.cos(al), sa = Math.sin(al), a = j.a;
-      const c0x = ct, c0y = st, c1x = -st * ca, c1y = ct * ca, c1z = sa, c2x = st * sa, c2y = -ct * sa, c2z = ca;
-      const tx = a * ct, ty = a * st, tz = d;
+      let c0x, c0y, c0z, c1x, c1y, c1z, c2x, c2y, c2z, tx, ty, tz;
+      if (mdh) {
+        c0x = ct; c0y = st * ca; c0z = st * sa;
+        c1x = -st; c1y = ct * ca; c1z = ct * sa;
+        c2x = 0; c2y = -sa; c2z = ca;
+        tx = a; ty = -sa * d; tz = ca * d;
+      } else {
+        c0x = ct; c0y = st; c0z = 0;
+        c1x = -st * ca; c1y = ct * ca; c1z = sa;
+        c2x = st * sa; c2y = -ct * sa; c2z = ca;
+        tx = a * ct; ty = a * st; tz = d;
+      }
       px += r00 * tx + r01 * ty + r02 * tz; py += r10 * tx + r11 * ty + r12 * tz; pz += r20 * tx + r21 * ty + r22 * tz;
-      const n00 = r00 * c0x + r01 * c0y, n10 = r10 * c0x + r11 * c0y, n20 = r20 * c0x + r21 * c0y;
+      const n00 = r00 * c0x + r01 * c0y + r02 * c0z, n10 = r10 * c0x + r11 * c0y + r12 * c0z, n20 = r20 * c0x + r21 * c0y + r22 * c0z;
       const n01 = r00 * c1x + r01 * c1y + r02 * c1z, n11 = r10 * c1x + r11 * c1y + r12 * c1z, n21 = r20 * c1x + r21 * c1y + r22 * c1z;
       const n02 = r00 * c2x + r01 * c2y + r02 * c2z, n12 = r10 * c2x + r11 * c2y + r12 * c2z, n22 = r20 * c2x + r21 * c2y + r22 * c2z;
       r00 = n00; r10 = n10; r20 = n20; r01 = n01; r11 = n11; r21 = n21; r02 = n02; r12 = n12; r22 = n22;
+    }
+    const tl = robot.tool;
+    if (tl && (tl[0] || tl[1] || tl[2])) {
+      px += r00 * tl[0] + r01 * tl[1] + r02 * tl[2];
+      py += r10 * tl[0] + r11 * tl[1] + r12 * tl[2];
+      pz += r20 * tl[0] + r21 * tl[1] + r22 * tl[2];
     }
     out = out || [0, 0, 0]; out[0] = px; out[1] = py; out[2] = pz; return out;
   }
@@ -555,10 +573,18 @@ const RL = (function () {
         qmin: numIn(j.qmin, -1e4, 1e4, L + 'qmin'), qmax: numIn(j.qmax, -1e4, 1e4, L + 'qmax'), mass: numIn(j.mass, 0, 1e6, L + 'mass') });
       if (o.qmin >= o.qmax) err.push(L + 'lower limit must be below upper limit.');
       if (!Array.isArray(j.com) || j.com.length !== 3) err.push(L + 'com must be [x,y,z].'); else o.com = j.com.map((v, k) => numIn(v, -100, 100, L + 'com[' + k + ']'));
-      if (Array.isArray(j.inertia) && Array.isArray(j.inertia[0]) && j.inertia.length === 3 && j.inertia.every(r => Array.isArray(r) && r.length === 3))
+      if (Array.isArray(j.inertia) && Array.isArray(j.inertia[0]) && j.inertia.length === 3 && j.inertia.every(r => Array.isArray(r) && r.length === 3)) {
         o.inertia = j.inertia.map((row, r) => row.map((v, k) => numIn(v, -1e6, 1e6, L + 'inertia[' + r + '][' + k + ']')));
-      else if (Array.isArray(j.inertia) && j.inertia.length === 6) o.inertia = j.inertia.map((v, k) => numIn(v, -1e6, 1e6, L + 'inertia[' + k + ']'));
-      else if (Array.isArray(j.inertia) && j.inertia.length === 3) o.inertia = j.inertia.map((v, k) => numIn(v, 0, 1e6, L + 'inertia[' + k + ']'));
+        if (Math.abs(o.inertia[0][1] - o.inertia[1][0]) > 1e-9 || Math.abs(o.inertia[0][2] - o.inertia[2][0]) > 1e-9 || Math.abs(o.inertia[1][2] - o.inertia[2][1]) > 1e-9)
+          err.push(L + 'inertia 3x3 tensor must be symmetric.');
+        else if (o.inertia[0][0] < 0 || o.inertia[1][1] < 0 || o.inertia[2][2] < 0 || Mx.eigSym(o.inertia)[2] < -1e-9)
+          err.push(L + 'inertia tensor must be positive semi-definite.');
+      } else if (Array.isArray(j.inertia) && j.inertia.length === 6) {
+        o.inertia = j.inertia.map((v, k) => numIn(v, -1e6, 1e6, L + 'inertia[' + k + ']'));
+        const M3 = inertiaToMatrix(o.inertia);
+        if (M3[0][0] < 0 || M3[1][1] < 0 || M3[2][2] < 0 || Mx.eigSym(M3)[2] < -1e-9)
+          err.push(L + 'inertia tensor must be positive semi-definite.');
+      } else if (Array.isArray(j.inertia) && j.inertia.length === 3) o.inertia = j.inertia.map((v, k) => numIn(v, 0, 1e6, L + 'inertia[' + k + ']'));
       else err.push(L + 'inertia must be [Ixx,Iyy,Izz], a URDF 6-vector, or a full 3x3 tensor.');
       return o;
     });
@@ -595,8 +621,8 @@ const RL = (function () {
     { let m = 0, mo = 0; for (let k = 0; k < 300; k++) { const q = sampleConfig(p2, rng), T = fk(p2, q).T; const x = L1 * Math.cos(q[0]) + L2 * Math.cos(q[0] + q[1]), y = L1 * Math.sin(q[0]) + L2 * Math.sin(q[0] + q[1]);
       m = Math.max(m, Math.abs(T[0][3] - x), Math.abs(T[1][3] - y)); mo = Math.max(mo, Math.abs(T[0][0] - Math.cos(q[0] + q[1])), Math.abs(T[1][0] - Math.sin(q[0] + q[1]))); }
       add('FK matches analytic 2-link formulas (position + yaw, 300 configs)', m < 1e-12 && mo < 1e-12, 'max pos err = ' + m.toExponential(2) + ', max orient err = ' + mo.toExponential(2)); }
-    // 5 fast FK vs full FK
-    { const r = buildPreset('scara4'); let m = 0; for (let k = 0; k < 200; k++) { const q = sampleConfig(r, rng); m = Math.max(m, vnorm(V.sub(fkPos(r, q), Pof(fk(r, q).T)))); } add('Fast position-only FK equals full matrix FK', m < 1e-12, 'max diff = ' + m.toExponential(2)); }
+    // 5 fast FK vs full FK (both classical and modified DH + tool)
+    { const r = buildPreset('scara4'), rm = convertConvention(r, 'mdh'); rm.tool = [0.1, -0.05, 0.08]; let m = 0; for (let k = 0; k < 200; k++) { const q = sampleConfig(r, rng); m = Math.max(m, vnorm(V.sub(fkPos(r, q), Pof(fk(r, q).T))), vnorm(V.sub(fkPos(rm, q), Pof(fk(rm, q).T)))); } add('Fast position-only FK equals full matrix FK', m < 1e-12, 'max diff = ' + m.toExponential(2)); }
     // 6 analytic IK round trip
     { let m = 0, n2 = 0, bad = 0; for (let k = 0; k < 200; k++) { const q = sampleConfig(p2, rng), p = Pof(fk(p2, q).T), s = ik2R(p2, p[0], p[1], 0);
         if (!s.reachable) { bad++; continue; } for (const so of s.solutions) { const pp = Pof(fk(p2, so.q).T); m = Math.max(m, Math.hypot(pp[0] - p[0], pp[1] - p[1])); n2++; } }
@@ -645,7 +671,7 @@ const RL = (function () {
       add('Forward ∘ inverse dynamics round trip (SCARA with prismatic joint)', m < 1e-9, 'max torque mismatch = ' + m.toExponential(2)); }
     { const r = buildPreset('arm3'), sim = simulateForward(r, [0.4, 0.3, -0.5], [0.5, -0.4, 0.3], [0, 0, 0], 1.0, 0.002, r.gravity); const E = sim.energy, drift = Math.max(...E.map(e => Math.abs(e - E[0]))); add('Energy conserved in torque-free RK4 forward simulation', drift < 1e-6 * (1 + Math.abs(E[0])), 'max |E − E₀| = ' + drift.toExponential(2) + ' J'); }
     // 11 robustness
-    { const bad = validateRobot({ joints: [{ type: 'R', a: NaN }] }), bad2 = validateProject({ format: 'other' }), bad3 = validateProject(null); add('Schema validation rejects invalid data safely', !bad.ok && !bad2.ok && !bad3.ok, 'errors reported: ' + bad.errors.length + ', ' + bad2.errors.length + ', ' + bad3.errors.length); }
+    { const bad = validateRobot({ joints: [{ type: 'R', a: NaN }] }), bad2 = validateProject({ format: 'other' }), bad3 = validateProject(null), badI = validateRobot({ gravity: [0, 0, -9.81], home: [0], joints: [makeJoint({ inertia: [[-1, 0, 0], [0, 1, 0], [0, 0, 1]] })] }); add('Schema validation rejects invalid data safely', !bad.ok && !bad2.ok && !bad3.ok && !badI.ok, 'errors reported: ' + bad.errors.length + ', ' + bad2.errors.length + ', ' + bad3.errors.length + ', ' + badI.errors.length); }
     { const r = buildPreset('arm3'); const proj = { format: 'robolab-web-project', version: 1, robot: cloneRobot(r), q: r.home }; const v = validateProject(JSON.parse(JSON.stringify(proj))); add('Project JSON round-trips through validation', v.ok && v.robot.joints.length === 3 && maxd([v.q], [r.home]) < 1e-15, v.ok ? 'ok' : v.errors.join('; ')); }
     { let threw = false; try { jointTrajectory({ type: 'cubic', q0: [0], qf: [1], T: 0, dt: 0.1 }); } catch (e) { threw = true; } add('Invalid trajectory input raises a clear error (no crash)', threw, 'T = 0 rejected'); }
     return res;

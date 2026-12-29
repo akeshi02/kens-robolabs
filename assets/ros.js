@@ -192,7 +192,7 @@
     '</div>' +
     '<section class="ros-panel" style="margin-top:14px">' +
       '<div class="ros-panel-head"><h2>≡ What this simulation is (and is not)</h2></div>' +
-      '<p class="ros-note">GitHub Pages cannot run a real ROS 2 stack — that needs DDS, <span class="mono">rclpy</span> and the daemon. This lab is a faithful <b>simulation</b> of the parts you practise: a real pub/sub graph with message types, QoS (reliability, durability, depth), parameters, services, actions, timers, a mock <span class="mono">ros2</span> command line, and an rclpy-subset Python runner. Everything stays in your browser: nothing is uploaded and no CDN is fetched. Joint positions are the app’s units — degrees for revolute joints, millimetres for prismatic ones.</p>' +
+      '<p class="ros-note">GitHub Pages cannot run a real ROS 2 stack — that needs DDS, <span class="mono">rclpy</span> and the daemon. This lab is a faithful <b>simulation</b> of the parts you practise: a real pub/sub graph with message types, QoS (reliability, durability, depth), parameters, services, actions, timers, a mock <span class="mono">ros2</span> command line, and an rclpy-subset Python runner. Everything stays in your browser: nothing is uploaded and no CDN is fetched. Joint positions are the app’s units — degrees for revolute joints, millimetres for prismatic ones (note: real ROS 2 / REP-103 messages always use radians and metres).</p>' +
     '</section>';
 
   var term = $('#rosTerm'), input = $('#rosIn'), code = $('#rosCode'), pyOut = $('#rosPyOut');
